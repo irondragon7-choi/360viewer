@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>360° Viewer — Insta360 X5</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #0a0a0a;
+            color: #fff;
+            overflow-x: hidden;
+        }
+
+        .header {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            z-index: 100;
+            background: rgba(10, 10, 10, 0.95);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .header h1 {
+            font-size: 18px;
+            font-weight: 600;
+            background: linear-gradient(135deg, #00d4ff, #7b2fef);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .upload-section {
+            margin-top: 60px;
+            padding: 40px 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .upload-zone {
+            width: 100%;
+            max-width: 700px;
+            border: 2px dashed rgba(255,255,255,0.2);
+            border-radius: 16px;
+            padding: 60px 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: rgba(255,255,255,0.02);
+        }
+
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #00d4ff;
+            background: rgba(0, 212, 255, 0.05);
+        }
+
+        .upload-icon { font-size: 48px; margin-bottom: 16px; }
+
+        .upload-zone h2 { font-size: 20px; font-weight: 500; margin-bottom: 8px; }
+
+        .upload-zone p { color: rgba(255,255,255,0.5); font-size: 14px; }
+
+        .upload-btn {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 12px 32px;
+            background: linear-gradient(135deg, #00d4ff, #7b2fef);
+            border: none;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .upload-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(0, 212, 255, 0.3);
+        }
+
+        #fileInput { display: none; }
+
+        .gallery-section {
+            padding: 20px 24px 40px;
+        }
+
+        .gallery-section h3 {
+            font-size: 16px;
+            color: rgba(255,255,255,0.6);
+            margin-bottom: 16px;
+            font-weight: 500;
+        }
+
+        .gallery-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 12px;
+        }
+
+        .gallery-item {
+            position: relative;
+            aspect-ratio: 2/1;
+            border-radius: 12px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.2s;
+            background: #1a1a1a;
+        }
+
+        .gallery-item:hover { transform: scale(1.03); }
+
+        .gallery-item img, .gallery-item video {
+            width: 100%; height: 100%; object-fit: cover;
+        }
+
+        .gallery-item .badge {
+            position: absolute;
+            top: 8px; left: 8px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(10px);
+        }
+
+        .badge-photo { border: 1px solid #00d4ff; color: #00d4ff; }
+        .badge-video { border: 1px solid #ff6b6b; color: #ff6b6b; }
+
+        .gallery-item .delete-btn {
+            position: absolute;
+            top: 8px; right: 8px;
+            width: 28px; height: 28px;
+            border-radius: 50%;
+            background: rgba(255,0,0,0.7);
+            border: none;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .gallery-item:hover .delete-btn { display: flex; }
+
+        /* Viewer */
+        .viewer-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: 2000;
+            background: #000;
+        }
+
+        .viewer-overlay.active { display: block; }
+
+        #viewerCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .viewer-controls {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            z-index: 2001;
+            padding: 12px 20px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+
+        .viewer-controls > * { pointer-events: auto; }
+
+        .viewer-controls .title {
+            font-size: 15px;
+            font-weight: 500;
+            max-width: 40%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .ctrl-btn {
+            padding: 8px 16px;
+            background: rgba(255,255,255,0.15);
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 8px;
+            color: #fff;
+            font-size: 13px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .ctrl-btn:hover { background: rgba(255,255,255,0.25); }
+
+        .ctrl-btn-close {
+            background: rgba(255, 60, 60, 0.4);
+            border-color: rgba(255, 60, 60, 0.5);
+        }
+
+        .viewer-bottom {
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            z-index: 2001;
+            padding: 16px 20px;
+            background: linear-gradient(to top, rgba(0,0,0,0.8), transparent);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            pointer-events: none;
+        }
+
+        .viewer-bottom > * { pointer-events: auto; }
+
+        .nav-btn {
+            width: 44px; height: 44px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.15);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: #fff;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .viewer-info {
+            flex: 1;
+            text-align: center;
+            font-size: 13px;
+            color: rgba(255,255,255,0.6);
+        }
+
+        .loading-spinner {
+            position: fixed;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 2002;
+            font-size: 16px;
+            color: #00d4ff;
+            display: none;
+        }
+
+        .loading-spinner.active { display: block; }
+
+        @media (max-width: 600px) {
+            .gallery-grid {
+                grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            }
+            .upload-zone { padding: 40px 20px; }
+            .ctrl-btn { padding: 6px 10px; font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>📷 360° Viewer</h1>
+        <button class="ctrl-btn" onclick="clearAll()">🗑️ 전체 삭제</button>
+    </div>
+
+    <div class="upload-section">
+        <div class="upload-zone" id="dropZone">
+            <div class="upload-icon">🌐</div>
+            <h2>360° 사진 · 영상 업로드</h2>
+            <p>Insta360 X5로 촬영한 파일을 드래그하거나 클릭해서 업로드</p>
+            <p style="margin-top:8px; font-size:12px;">지원 형식: JPG, PNG, WEBP, MP4, WEBM</p>
+            <button class="upload-btn" onclick="document.getElementById('fileInput').click()">파일 선택</button>
+        </div>
+        <input type="file" id="fileInput" accept="image/*,video/*" multiple>
+    </div>
+
+    <div class="gallery-section" id="gallerySection" style="display:none;">
+        <h3>📂 업로드된 파일 (<span id="fileCount">0</span>)</h3>
+        <div class="gallery-grid" id="galleryGrid"></div>
+    </div>
+
+    <div class="viewer-overlay" id="viewerOverlay">
+        <canvas id="viewerCanvas"></canvas>
+
+        <div class="viewer-controls">
+            <span class="title" id="viewerTitle"></span>
+            <div style="display:flex; gap:8px;">
+                <button class="ctrl-btn" id="autoRotateBtn" onclick="toggleAutoRotate()">🔄 자동회전</button>
+                <button class="ctrl-btn" onclick="toggleFullscreen()">⛶ 전체화면</button>
+                <button class="ctrl-btn ctrl-btn-close" onclick="closeViewer()">✕ 닫기</button>
+            </div>
+        </div>
+
+        <div class="viewer-bottom">
+            <button class="nav-btn" onclick="navigateMedia(-1)">◀</button>
+            <div class="viewer-info" id="viewerInfo">1 / 1</div>
+            <button class="nav-btn" onclick="navigateMedia(1)">▶</button>
+        </div>
+
+        <div class="loading-spinner" id="loadingSpinner">⏳ 로딩 중...</div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // ===== State =====
+        let mediaFiles = [];
+        let currentIndex = 0;
+        let autoRotate = false;
+
+        // ===== Three.js =====
+        let scene, camera, renderer, sphere;
+        let isUserInteracting = false;
+        let onPointerDownMouseX = 0, onPointerDownMouseY = 0;
+        let lon = 0, lat = 0, onPointerDownLon = 0, onPointerDownLat = 0;
+        let phi = 0, theta = 0;
+        let currentVideoEl = null;
+        let videoTexture = null;
+        let animFrameId = null;
+
+        // ===== DOM =====
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const gallerySection = document.getElementById('gallerySection');
+        const galleryGrid = document.getElementById('galleryGrid');
+        const fileCount = document.getElementById('fileCount');
+        const viewerOverlay = document.getElementById('viewerOverlay');
+        const viewerTitle = document.getElementById('viewerTitle');
+        const viewerInfo = document.getElementById('viewerInfo');
+        const canvas = document.getElementById('viewerCanvas');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+
+        // ===== Upload =====
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt => {
+            dropZone.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); });
+        });
+        dropZone.addEventListener('dragenter', () => dropZone.classList.add('dragover'));
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', e => {
+            dropZone.classList.remove('dragover');
+            handleFiles(e.dataTransfer.files);
+        });
+        dropZone.addEventListener('click', e => {
+            if (e.target.tagName !== 'BUTTON') fileInput.click();
+        });
+        fileInput.addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+
+        function handleFiles(files) {
+            Array.from(files).forEach(file => {
+                const isVideo = file.type.startsWith('video/');
+                const isImage = file.type.startsWith('image/');
+                if (!isVideo && !isImage) return;
+
+                const url = URL.createObjectURL(file);
+                mediaFiles.push({
+                    name: file.name,
+                    type: isVideo ? 'video' : 'photo',
+                    url: url
+                });
+            });
+            renderGallery();
+        }
+
+        // ===== Gallery =====
+        function renderGallery() {
+            if (mediaFiles.length === 0) {
+                gallerySection.style.display = 'none';
+                return;
+            }
+            gallerySection.style.display = 'block';
+            fileCount.textContent = mediaFiles.length;
+            galleryGrid.innerHTML = '';
+
+            mediaFiles.forEach((media, idx) => {
+                const item = document.createElement('div');
+                item.className = 'gallery-item';
+                item.onclick = () => openViewer(idx);
+
+                if (media.type === 'photo') {
+                    item.innerHTML = `
+                        <img src="${media.url}" loading="lazy">
+                        <span class="badge badge-photo">📷 사진</span>
+                        <button class="delete-btn" onclick="event.stopPropagation(); deleteMedia(${idx})">✕</button>`;
+                } else {
+                    item.innerHTML = `
+                        <video src="${media.url}" muted preload="metadata"></video>
+                        <span class="badge badge-video">🎬 영상</span>
+                        <button class="delete-btn" onclick="event.stopPropagation(); deleteMedia(${idx})">✕</button>`;
+                }
+                galleryGrid.appendChild(item);
+            });
+        }
+
+        function deleteMedia(idx) {
+            URL.revokeObjectURL(mediaFiles[idx].url);
+            mediaFiles.splice(idx, 1);
+            renderGallery();
+        }
+
+        function clearAll() {
+            if (!mediaFiles.length || !confirm('모든 파일을 삭제하시겠습니까?')) return;
+            mediaFiles.forEach(m => URL.revokeObjectURL(m.url));
+            mediaFiles = [];
+            renderGallery();
+        }
+
+        // ===== Three.js Init =====
+        function initThree() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1100);
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function loadPhoto(url) {
+            loadingSpinner.classList.add('active');
+            
+            // Clean up previous
+            cleanupSphere();
+
+            const loader = new THREE.TextureLoader();
+            loader.load(url, (texture) => {
+                texture.mapping = THREE.EquirectangularReflectionMapping;
+                const geometry = new THREE.SphereGeometry(500, 60, 40);
+                geometry.scale(-1, 1, 1); // Invert for inside view
+                const material = new THREE.MeshBasicMaterial({ map: texture });
+                sphere = new THREE.Mesh(geometry, material);
+                scene.add(sphere);
+                loadingSpinner.classList.remove('active');
+            }, undefined, () => {
+                loadingSpinner.classList.remove('active');
+                alert('이미지 로딩에 실패했습니다.');
+            });
+        }
+
+        function loadVideo(url) {
+            loadingSpinner.classList.add('active');
+            
+            // Clean up previous
+            cleanupSphere();
+
+            const video = document.createElement('video');
+            video.src = url;
+            video.crossOrigin = 'anonymous';
+            video.loop = true;
+            video.muted = false;
+            video.playsInline = true;
+            video.setAttribute('webkit-playsinline', '');
+            currentVideoEl = video;
+
+            video.addEventListener('loadeddata', () => {
+                videoTexture = new THREE.VideoTexture(video);
+                videoTexture.minFilter = THREE.LinearFilter;
+                videoTexture.magFilter = THREE.LinearFilter;
+                videoTexture.format = THREE.RGBFormat;
+
+                const geometry = new THREE.SphereGeometry(500, 60, 40);
+                geometry.scale(-1, 1, 1);
+                const material = new THREE.MeshBasicMaterial({ map: videoTexture });
+                sphere = new THREE.Mesh(geometry, material);
+                scene.add(sphere);
+                video.play();
+                loadingSpinner.classList.remove('active');
+            });
+
+            video.addEventListener('error', () => {
+                loadingSpinner.classList.remove('active');
+                alert('영상 로딩에 실패했습니다.');
+            });
+
+            video.load();
+        }
+
+        function cleanupSphere() {
+            if (sphere) {
+                scene.remove(sphere);
+                sphere.geometry.dispose();
+                sphere.material.map?.dispose();
+                sphere.material.dispose();
+                sphere = null;
+            }
+            if (currentVideoEl) {
+                currentVideoEl.pause();
+                currentVideoEl.src = '';
+                currentVideoEl = null;
+            }
+            if (videoTexture) {
+                videoTexture.dispose();
+                videoTexture = null;
+            }
+        }
+
+        // ===== Viewer =====
+        function openViewer(idx) {
+            currentIndex = idx;
+            const media = mediaFiles[idx];
+
+            // Reset view
+            lon = 0; lat = 0;
+            autoRotate = false;
+            document.getElementById('autoRotateBtn').textContent = '🔄 자동회전';
+
+            viewerOverlay.classList.add('active');
+            viewerTitle.textContent = media.name;
+            viewerInfo.textContent = `${idx + 1} / ${mediaFiles.length}`;
+
+            if (!renderer) initThree();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+
+            if (media.type === 'photo') {
+                loadPhoto(media.url);
+            } else {
+                loadVideo(media.url);
+            }
+
+            startAnimation();
+            addViewerListeners();
+        }
+
+        function closeViewer() {
+            viewerOverlay.classList.remove('active');
+            cleanupSphere();
+            stopAnimation();
+            removeViewerListeners();
+        }
+
+        function navigateMedia(dir) {
+            let newIdx = currentIndex + dir;
+            if (newIdx < 0) newIdx = mediaFiles.length - 1;
+            if (newIdx >= mediaFiles.length) newIdx = 0;
+            openViewer(newIdx);
+        }
+
+        // ===== Animation Loop =====
+        function animate() {
+            animFrameId = requestAnimationFrame(animate);
+
+            if (autoRotate) lon += 0.05;
+
+            lat = Math.max(-85, Math.min(85, lat));
+            phi = THREE.MathUtils.degToRad(90 - lat);
+            theta = THREE.MathUtils.degToRad(lon);
+
+            const target = new THREE.Vector3(
+                500 * Math.sin(phi) * Math.cos(theta),
+                500 * Math.cos(phi),
+                500 * Math.sin(phi) * Math.sin(theta)
+            );
+            camera.lookAt(target);
+
+            renderer.render(scene, camera);
+        }
+
+        function startAnimation() {
+            if (animFrameId) cancelAnimationFrame(animFrameId);
+            animate();
+        }
+
+        function stopAnimation() {
+            if (animFrameId) {
+                cancelAnimationFrame(animFrameId);
+                animFrameId = null;
+            }
+        }
+
+        // ===== Mouse / Touch Controls =====
+        function onPointerDown(e) {
+            isUserInteracting = true;
+            const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+            const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+            onPointerDownMouseX = clientX;
+            onPointerDownMouseY = clientY;
+            onPointerDownLon = lon;
+            onPointerDownLat = lat;
+        }
+
+        function onPointerMove(e) {
+            if (!isUserInteracting) return;
+            const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+            const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+            lon = (onPointerDownMouseX - clientX) * 0.15 + onPointerDownLon;
+            lat = (clientY - onPointerDownMouseY) * 0.15 + onPointerDownLat;
+        }
+
+        function onPointerUp() {
+            isUserInteracting = false;
+        }
+
+        function onWheel(e) {
+            const fov = camera.fov + e.deltaY * 0.05;
+            camera.fov = THREE.MathUtils.clamp(fov, 30, 110);
+            camera.updateProjectionMatrix();
+        }
+
+        function onWindowResize() {
+            if (!renderer || !viewerOverlay.classList.contains('active')) return;
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function addViewerListeners() {
+            canvas.addEventListener('mousedown', onPointerDown);
+            canvas.addEventListener('mousemove', onPointerMove);
+            canvas.addEventListener('mouseup', onPointerUp);
+            canvas.addEventListener('touchstart', onPointerDown, { passive: true });
+            canvas.addEventListener('touchmove', onPointerMove, { passive: true });
+            canvas.addEventListener('touchend', onPointerUp);
+            canvas.addEventListener('wheel', onWheel, { passive: false });
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function removeViewerListeners() {
+            canvas.removeEventListener('mousedown', onPointerDown);
+            canvas.removeEventListener('mousemove', onPointerMove);
+            canvas.removeEventListener('mouseup', onPointerUp);
+            canvas.removeEventListener('touchstart', onPointerDown);
+            canvas.removeEventListener('touchmove', onPointerMove);
+            canvas.removeEventListener('touchend', onPointerUp);
+            canvas.removeEventListener('wheel', onWheel);
+            window.removeEventListener('resize', onWindowResize);
+        }
+
+        // ===== Controls =====
+        function toggleAutoRotate() {
+            autoRotate = !autoRotate;
+            document.getElementById('autoRotateBtn').textContent = autoRotate ? '⏸️ 회전 정지' : '🔄 자동회전';
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                viewerOverlay.requestFullscreen?.() || viewerOverlay.webkitRequestFullscreen?.();
+            } else {
+                document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+            }
+        }
+
+        // ===== Keyboard =====
+        document.addEventListener('keydown', e => {
+            if (!viewerOverlay.classList.contains('active')) return;
+            switch(e.key) {
+                case 'Escape': closeViewer(); break;
+                case 'ArrowLeft': navigateMedia(-1); break;
+                case 'ArrowRight': navigateMedia(1); break;
+                case 'r': toggleAutoRotate(); break;
+                case 'f': toggleFullscreen(); break;
+            }
+        });
+    </script>
+</body>
+</html>
